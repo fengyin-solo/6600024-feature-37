@@ -1,24 +1,24 @@
 <template>
-  <div class="app-container">
+  <div class="app-container" :class="{ 'is-mobile': isMobile }">
     <!-- 顶部导航栏 -->
     <header class="app-header">
       <div class="header-left">
-        <el-icon :size="24" class="text-cyan-400"><Monitor /></el-icon>
-        <h1 class="app-title">OPC-UA 工业节点浏览与数据采集</h1>
+        <el-icon :size="isMobile ? 20 : 24" class="text-cyan-400"><Monitor /></el-icon>
+        <h1 class="app-title" :class="{ 'app-title-mobile': isMobile }">
+          {{ isMobile ? '巡检系统' : 'OPC-UA 工业节点浏览与数据采集' }}
+        </h1>
       </div>
       <div class="header-right">
-        <el-badge :value="store.activeAlarmsCount" :max="99" class="alarm-badge">
-          <el-icon :size="20" class="text-yellow-400"><Bell /></el-icon>
+        <el-badge :value="store.activeAlarmsCount" :max="99" class="alarm-badge" @click="goToAlarmTab">
+          <el-icon :size="isMobile ? 18 : 20" class="text-yellow-400"><Bell /></el-icon>
         </el-badge>
-        <el-tag type="success" v-if="store.isConnected" class="status-tag">
-          <el-icon><CircleCheck /></el-icon>
-          在线
+        <el-tag v-if="!isMobile" :type="store.isConnected ? 'success' : 'danger'" class="status-tag">
+          <el-icon><CircleCheck v-if="store.isConnected" /><CircleClose v-else /></el-icon>
+          {{ store.isConnected ? '在线' : '离线' }}
         </el-tag>
-        <el-tag type="danger" v-else class="status-tag">
-          <el-icon><CircleClose /></el-icon>
-          离线
-        </el-tag>
+        <el-dot v-else :type="store.isConnected ? 'success' : 'danger'" />
         <el-button
+          v-if="!isMobile"
           :type="store.isConnected ? 'danger' : 'success'"
           size="small"
           @click="toggleConnection"
@@ -28,96 +28,91 @@
       </div>
     </header>
 
-    <!-- 主内容区域 -->
-    <div class="app-main">
-      <!-- 左侧面板: 节点树 -->
+    <!-- 桌面端: 三栏布局 -->
+    <div v-if="!isMobile" class="app-main">
       <aside class="left-panel">
         <NodeTree />
       </aside>
-
-      <!-- 中央区域: 仪表盘 -->
       <main class="center-panel">
         <DataDashboard />
       </main>
-
-      <!-- 右侧面板: 报警列表 -->
       <aside class="right-panel">
-        <div class="alarm-panel">
-          <div class="alarm-header">
-            <h3 class="text-lg font-bold text-yellow-400">报警事件</h3>
-            <el-button type="danger" size="small" text @click="store.clearAlarms()" v-if="store.alarms.length > 0">
-              清空
-            </el-button>
-          </div>
-
-          <div class="alarm-stats">
-            <el-tag type="danger" size="small">严重: {{ criticalCount }}</el-tag>
-            <el-tag type="warning" size="small">活跃: {{ store.activeAlarmsCount }}</el-tag>
-            <el-tag type="info" size="small">总计: {{ store.alarms.length }}</el-tag>
-          </div>
-
-          <div class="alarm-list">
-            <div
-              v-for="alarm in store.alarms"
-              :key="alarm.id"
-              class="alarm-item"
-              :class="{
-                'alarm-critical': alarm.severity === 'Critical',
-                'alarm-high': alarm.severity === 'High',
-                'alarm-medium': alarm.severity === 'Medium',
-                'alarm-acknowledged': alarm.acknowledged
-              }"
-            >
-              <div class="alarm-item-header">
-                <el-tag
-                  :type="getSeverityType(alarm.severity)"
-                  size="small"
-                  effect="dark"
-                >
-                  {{ getSeverityLabel(alarm.severity) }}
-                </el-tag>
-                <span class="alarm-time">{{ formatTime(alarm.timestamp) }}</span>
-              </div>
-              <div class="alarm-item-body">
-                <span class="alarm-node">{{ alarm.nodeName }}</span>
-                <p class="alarm-message">{{ alarm.message }}</p>
-              </div>
-              <el-button
-                v-if="!alarm.acknowledged"
-                type="primary"
-                size="small"
-                text
-                @click="store.acknowledgeAlarm(alarm.id)"
-              >
-                确认
-              </el-button>
-            </div>
-
-            <div v-if="store.alarms.length === 0" class="no-alarms">
-              <el-empty description="暂无报警" :image-size="60" />
-            </div>
-          </div>
-        </div>
+        <AlarmPanel />
       </aside>
     </div>
+
+    <!-- 移动端: 单视图 + 底部Tab -->
+    <div v-else class="mobile-main">
+      <div v-show="activeTab === 'nodes'" class="mobile-panel">
+        <NodeTree />
+      </div>
+      <div v-show="activeTab === 'dashboard'" class="mobile-panel">
+        <DataDashboard />
+      </div>
+      <div v-show="activeTab === 'alarms'" class="mobile-panel">
+        <AlarmPanel />
+      </div>
+    </div>
+
+    <!-- 移动端底部Tab导航 -->
+    <nav v-if="isMobile" class="mobile-tabbar">
+      <div
+        class="mobile-tab-item"
+        :class="{ active: activeTab === 'nodes' }"
+        @click="activeTab = 'nodes'"
+      >
+        <el-icon :size="22"><FolderOpened /></el-icon>
+        <span class="tab-label">节点</span>
+      </div>
+      <div
+        class="mobile-tab-item"
+        :class="{ active: activeTab === 'dashboard' }"
+        @click="activeTab = 'dashboard'"
+      >
+        <el-icon :size="22"><DataAnalysis /></el-icon>
+        <span class="tab-label">趋势</span>
+      </div>
+      <div
+        class="mobile-tab-item"
+        :class="{ active: activeTab === 'alarms' }"
+        @click="activeTab = 'alarms'"
+      >
+        <el-badge :value="store.activeAlarmsCount" :max="99" :hidden="store.activeAlarmsCount === 0">
+          <el-icon :size="22"><Warning /></el-icon>
+        </el-badge>
+        <span class="tab-label">报警</span>
+      </div>
+    </nav>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { Monitor, Bell, CircleCheck, CircleClose } from '@element-plus/icons-vue'
+import { Monitor, Bell, CircleCheck, CircleClose, FolderOpened, DataAnalysis, Warning } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { useOpcuaStore } from './store/opcua'
 import NodeTree from './components/NodeTree.vue'
 import DataDashboard from './components/DataDashboard.vue'
-import type { AlarmEvent } from './types'
+import AlarmPanel from './components/AlarmPanel.vue'
 
 const store = useOpcuaStore()
 const updateTimer = ref<number | null>(null)
+const isMobile = ref(false)
+const activeTab = ref<'nodes' | 'dashboard' | 'alarms'>('dashboard')
 
 const criticalCount = computed(() =>
   store.alarms.filter(a => a.severity === 'Critical' && !a.acknowledged).length
 )
+
+function checkMobile() {
+  isMobile.value = window.innerWidth <= 768
+}
+
+function goToAlarmTab() {
+  if (isMobile.value) {
+    activeTab.value = 'alarms'
+  }
+}
 
 function toggleConnection() {
   if (store.isConnected) {
@@ -140,36 +135,15 @@ function startSimulation() {
   }, 1000)
 }
 
-function getSeverityType(severity: AlarmEvent['severity']) {
-  switch (severity) {
-    case 'Critical': return 'danger'
-    case 'High': return 'danger'
-    case 'Medium': return 'warning'
-    case 'Low': return 'info'
-    case 'Info': return 'info'
-  }
-}
-
-function getSeverityLabel(severity: AlarmEvent['severity']) {
-  switch (severity) {
-    case 'Critical': return '严重'
-    case 'High': return '高'
-    case 'Medium': return '中'
-    case 'Low': return '低'
-    case 'Info': return '信息'
-  }
-}
-
-function formatTime(timestamp: number): string {
-  return new Date(timestamp).toLocaleTimeString('zh-CN', { hour12: false })
-}
-
 onMounted(() => {
+  checkMobile()
+  window.addEventListener('resize', checkMobile)
   store.connect()
   startSimulation()
 })
 
 onUnmounted(() => {
+  window.removeEventListener('resize', checkMobile)
   if (updateTimer.value) {
     clearInterval(updateTimer.value)
   }
@@ -179,6 +153,7 @@ onUnmounted(() => {
 <style scoped>
 .app-container {
   height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   background: #0f172a;
@@ -194,6 +169,7 @@ onUnmounted(() => {
   background: rgba(15, 23, 42, 0.95);
   border-bottom: 1px solid rgba(71, 85, 105, 0.5);
   flex-shrink: 0;
+  z-index: 10;
 }
 
 .header-left {
@@ -208,6 +184,10 @@ onUnmounted(() => {
   background: linear-gradient(90deg, #06b6d4, #22d3ee);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
+}
+
+.app-title-mobile {
+  font-size: 16px;
 }
 
 .header-right {
@@ -250,93 +230,61 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 
-.alarm-panel {
-  padding: 12px;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
-.alarm-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-
-.alarm-stats {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.alarm-list {
-  flex: 1;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.alarm-item {
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(71, 85, 105, 0.5);
-  border-radius: 6px;
-  padding: 10px;
-  border-left: 3px solid #64748b;
-}
-
-.alarm-critical {
-  border-left-color: #ef4444;
-  background: rgba(239, 68, 68, 0.08);
-}
-
-.alarm-high {
-  border-left-color: #f97316;
-  background: rgba(249, 115, 22, 0.05);
-}
-
-.alarm-medium {
-  border-left-color: #eab308;
-  background: rgba(234, 179, 8, 0.05);
-}
-
-.alarm-acknowledged {
-  opacity: 0.5;
-}
-
-.alarm-item-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 6px;
-}
-
-.alarm-time {
-  font-size: 11px;
-  color: #64748b;
-  font-family: monospace;
-}
-
-.alarm-node {
-  font-size: 12px;
-  color: #94a3b8;
-  font-weight: 500;
-}
-
-.alarm-message {
-  font-size: 13px;
-  color: #cbd5e1;
-  margin-top: 4px;
-}
-
-.no-alarms {
-  display: flex;
-  justify-content: center;
-  padding-top: 40px;
-}
-
 .alarm-badge {
   cursor: pointer;
+}
+
+/* ===== 移动端样式 ===== */
+.is-mobile .app-header {
+  padding: 0 12px;
+  height: 48px;
+}
+
+.is-mobile .header-right {
+  gap: 12px;
+}
+
+.mobile-main {
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+}
+
+.mobile-panel {
+  flex: 1;
+  overflow-y: auto;
+  height: 100%;
+}
+
+/* 底部Tab导航 */
+.mobile-tabbar {
+  display: flex;
+  height: 60px;
+  background: rgba(15, 23, 42, 0.98);
+  border-top: 1px solid rgba(71, 85, 105, 0.5);
+  flex-shrink: 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.mobile-tab-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: #64748b;
+  cursor: pointer;
+  transition: color 0.2s;
+  padding: 6px 0;
+}
+
+.mobile-tab-item.active {
+  color: #22d3ee;
+}
+
+.tab-label {
+  font-size: 11px;
+  font-weight: 500;
 }
 </style>
